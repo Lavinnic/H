@@ -1,0 +1,98 @@
+name: LUMI reproducible CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: lumi
+          POSTGRES_USER: lumi
+          POSTGRES_PASSWORD: lumi_ci_only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U lumi -d lumi"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+      kafka:
+        image: apache/kafka:3.9.0
+        env:
+          KAFKA_NODE_ID: 1
+          KAFKA_PROCESS_ROLES: broker,controller
+          KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+          KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+          CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+        ports: ["9092:9092"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Install pinned Maven
+        uses: stCarolas/setup-maven@v5
+        with:
+          maven-version: '3.9.9'
+      - name: Generate and verify Maven Wrapper
+        run: |
+          mvn -N -B org.apache.maven.plugins:maven-wrapper-plugin:3.3.2:wrapper -Dmaven=3.9.9
+          test -x ./mvnw
+          ./mvnw -version
+      - name: Generate ephemeral independent secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "LUMI_JWT_HMAC_SECRET_BASE64=$(openssl rand -base64 32 | tr -d '\n')" >> "$GITHUB_ENV"
+          echo "LUMI_MFA_ENCRYPTION_KEY_BASE64=$(openssl rand -base64 32 | tr -d '\n')" >> "$GITHUB_ENV"
+          echo "LUMI_WEBHOOK_ENCRYPTION_KEY_BASE64=$(openssl rand -base64 32 | tr -d '\n')" >> "$GITHUB_ENV"
+          echo 'SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/lumi' >> "$GITHUB_ENV"
+          echo 'SPRING_DATASOURCE_USERNAME=lumi' >> "$GITHUB_ENV"
+          echo 'SPRING_DATASOURCE_PASSWORD=lumi_ci_only' >> "$GITHUB_ENV"
+          echo 'SPRING_DATA_REDIS_HOST=localhost' >> "$GITHUB_ENV"
+          echo 'SPRING_KAFKA_BOOTSTRAP_SERVERS=localhost:9092' >> "$GITHUB_ENV"
+      - name: Maven build and full test lifecycle
+        run: ./mvnw -B -ntp clean verify
+      - name: Startup smoke test for dev and prod
+        shell: bash
+        run: |
+          set -euo pipefail
+          for profile in dev test prod; do
+            port=18080
+            timeout 120s java -jar target/lumi.jar --spring.profiles.active="$profile" --server.port=$port >"startup-${profile}.log" 2>&1 & pid=$!
+            healthy=0
+            for attempt in $(seq 1 60); do
+              if curl --silent --fail "http://127.0.0.1:${port}/actuator/health" >/dev/null; then healthy=1; break; fi
+              if ! kill -0 "$pid" 2>/dev/null; then break; fi
+              sleep 2
+            done
+            if [ "$healthy" -ne 1 ]; then cat "startup-${profile}.log"; kill "$pid" 2>/dev/null || true; exit 1; fi
+            kill "$pid"; wait "$pid" || true
+          done
+      - name: Upload reports and startup logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumi-ci-evidence
+          path: |
+            target/surefire-reports/**
+            target/failsafe-reports/**
+            startup-*.log

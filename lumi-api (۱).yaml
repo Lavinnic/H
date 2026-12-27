@@ -1,0 +1,192 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+name: lumi-api
+namespace: lumi
+spec:
+replicas: 3
+
+strategy:
+type: RollingUpdate
+rollingUpdate:
+maxUnavailable: 0
+maxSurge: 1
+
+selector:
+matchLabels:
+app: lumi-api
+
+template:
+metadata:
+labels:
+app: lumi-api
+
+spec:
+serviceAccountName: lumi-api
+
+securityContext:
+runAsNonRoot: true
+runAsUser: 10001
+runAsGroup: 0
+fsGroup: 10001
+seccompProfile:
+type: RuntimeDefault
+
+containers:
+- name: lumi-api
+
+image: ghcr.io/lumi/lumi-api:CHANGE_ME
+
+imagePullPolicy: IfNotPresent
+
+ports:
+- name: http
+containerPort: 8080
+
+env:
+- name: SPRING_PROFILES_ACTIVE
+value: prod
+
+- name: DB_URL
+valueFrom:
+secretKeyRef:
+name: lumi-database
+key: url
+
+- name: DB_USERNAME
+valueFrom:
+secretKeyRef:
+name: lumi-database
+key: username
+
+- name: DB_PASSWORD
+valueFrom:
+secretKeyRef:
+name: lumi-database
+key: password
+
+- name: JWT_ISSUER
+valueFrom:
+secretKeyRef:
+name: lumi-security
+key: jwt-issuer
+
+- name: JWT_AUDIENCE
+valueFrom:
+secretKeyRef:
+name: lumi-security
+key: jwt-audience
+
+readinessProbe:
+httpGet:
+path: /actuator/health/readiness
+port: http
+initialDelaySeconds: 15
+periodSeconds: 5
+timeoutSeconds: 2
+failureThreshold: 6
+
+livenessProbe:
+httpGet:
+path: /actuator/health/liveness
+port: http
+initialDelaySeconds: 30
+periodSeconds: 10
+timeoutSeconds: 2
+failureThreshold: 3
+
+startupProbe:
+httpGet:
+path: /actuator/health
+port: http
+periodSeconds: 5
+failureThreshold: 30
+
+resources:
+requests:
+cpu: "500m"
+memory: "768Mi"
+limits:
+cpu: "2"
+memory: "2Gi"
+
+securityContext:
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities:
+drop:
+- ALL
+
+volumeMounts:
+- name: tmp
+mountPath: /tmp
+
+volumes:
+- name: tmp
+emptyDir:
+medium: Memory
+sizeLimit: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+name: lumi-api
+namespace: lumi
+spec:
+type: ClusterIP
+selector:
+app: lumi-api
+ports:
+- name: http
+port: 80
+targetPort: http
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+name: lumi-api
+namespace: lumi
+spec:
+minAvailable: 2
+selector:
+matchLabels:
+app: lumi-api
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+name: lumi-api
+namespace: lumi
+spec:
+scaleTargetRef:
+apiVersion: apps/v1
+kind: Deployment
+name: lumi-api
+minReplicas: 3
+maxReplicas: 20
+behavior:
+scaleUp:
+stabilizationWindowSeconds: 30
+policies:
+- type: Percent
+value: 100
+periodSeconds: 60
+scaleDown:
+stabilizationWindowSeconds: 300
+policies:
+- type: Percent
+value: 25
+periodSeconds: 60
+metrics:
+- type: Resource
+resource:
+name: cpu
+target:
+type: Utilization
+averageUtilization: 65
+- type: Resource
+resource:
+name: memory
+target:
+type: Utilization
+averageUtilization: 75
