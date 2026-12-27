@@ -108,6 +108,8 @@ public class ProviderHealthProbe {
         }
 
         // Spring Data repository persistence owns its own short transaction.
-        healthRepository.save(ProviderHealth.record(provider.getId(), status, 0.0, latencyMs));
+        // This probe is a single-sample signal: any non-healthy outcome counts as one failed probe.
+        double errorRate = status == AIProvider.HealthStatus.HEALTHY ? 0.0 : 1.0;
+        healthRepository.save(ProviderHealth.record(provider.getId(), status, errorRate, latencyMs));
     }
 }

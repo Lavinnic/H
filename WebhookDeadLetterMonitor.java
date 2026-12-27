@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.concurrent.atomic.AtomicLong;
 
+/** Database-side backlog counts that remain accurate at high volume. */
 @Component
 public class WebhookDeadLetterMonitor {
     private static final Logger log = LoggerFactory.getLogger(WebhookDeadLetterMonitor.class);
@@ -32,12 +33,11 @@ public class WebhookDeadLetterMonitor {
             long pendingCount = repository.countByStatus("PENDING");
             long inFlightCount = repository.countByStatus("IN_FLIGHT");
             long deadLetterCount = repository.countByStatus("DEAD_LETTER");
-
             pending.set(Math.addExact(pendingCount, inFlightCount));
             deadLetter.set(deadLetterCount);
         } catch (Exception e) {
-            // Keep the last known values; resetting to zero would hide a monitoring outage.
-            log.warn("Webhook monitor sample failed; retaining previous gauge values", e);
+            // A failed sample must not overwrite the last known good values with zero.
+            log.warn("Webhook monitor sample failed; retaining previous gauge values");
         }
     }
 }

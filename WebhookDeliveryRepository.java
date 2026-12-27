@@ -13,7 +13,6 @@ import java.util.UUID;
 
 @Repository
 public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery, UUID> {
-
     Optional<WebhookDelivery> findBySubscriptionIdAndIdempotencyKey(
             UUID subscriptionId, String idempotencyKey);
 
@@ -30,7 +29,6 @@ public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery
 
     long countBySubscriptionIdAndStatus(UUID subscriptionId, String status);
 
-    // Database-side counts avoid loading every delivery into application memory
-    // and avoid under-reporting when the table contains more than 1,000 rows.
+    /** Count in the database; do not page or load full delivery entities for metrics. */
     long countByStatus(String status);
 }

@@ -1,66 +1,88 @@
-# LUMI — OMEGA ∞ Technical Audit & Patch Pack
+# OMEGA ∞ — Upgrade Pack and Evidence-Based Readiness Review
 
-## Scope and evidence
+## What changed in this pack
 
-Reviewed the uploaded text bundle (`کدهای نهای لومی یک الی چهل(2).txt`), which contains approximately 1.7 MB of text and 412 `===== FILE:` sections representing 411 distinct paths. This is a concatenated text export, not a clean source repository/archive: at least one path is duplicated, and `application.yml` contains literal Markdown fences plus a `CONTINUE FROM EXACT FILE` marker followed by unrelated SQL/Java/stage content. Therefore, it is unsafe to claim that the entire project has been reconstructed faithfully or that the full application builds.
+This pack makes targeted security and reliability improvements in the source shown in the supplied LUMI text export:
 
-Environment check: Java 21 is available. Maven and Docker are not installed in the execution environment, so `mvn clean verify`, Testcontainers integration tests, and Compose-based service validation could not be run.
+1. **Tenant filter ordering:** `TenantContextFilter` is placed after `JwtAuthenticationFilter` within Spring Security, and its servlet-container registration is disabled. It clears stale thread state, validates caller-supplied request IDs, and populates the tenant only from the authenticated principal.
+2. **Connection-scoped RLS context:** `TenantAwareConnectionInitializer` replaces checkout-time `SET LOCAL` with parameterized PostgreSQL `set_config(..., false)`, clears the setting before returning the connection, and aborts a connection when cleanup fails. Missing tenant context becomes an empty value, which must deny tenant-scoped rows under the documented RLS policy.
+3. **JWT hardening:** header algorithm/type, canonical signature encoding, signature-before-claims processing, token length, required claims, numeric dates, expiry/not-before/issued-at bounds, authority types, and configured TTL are checked. Issuance rejects empty tenant/user/session values and invalid authorities.
+4. **Metrics access:** Prometheus is restricted to the explicit `ops:metrics` authority instead of being public. Deployment-specific scraping should use a protected network and a dedicated credential that is granted only this authority.
+5. **Webhook monitoring:** status counts execute in the database, removing the 1,000-row undercount. A failed sample retains the last known values and emits a warning.
+6. **Provider health probing:** no long transaction surrounds external HTTP; a single configurable request timeout is used, redirects are disabled, only 2xx indicates healthy, and malformed/non-HTTP(S) provider URLs fail closed.
+7. **AI evaluation transaction boundaries:** moved state writes into a separate proxied persistence service, removed the transaction around the full shadow run, scopes the tenant for background evaluation, checks dataset/case ownership and count, and prevents database failures from being mislabeled as model failures.
+8. **Tests included:** expanded JWT negative tests and focused connection-context lifecycle/scope tests.
 
-## Confirmed high-risk findings in the supplied text
+## Blocking production gates
 
-### P0 — Tenant RLS connection initialization is not reliable as written
-`TenantAwareConnectionInitializer` executes `SET LOCAL app.tenant_id = ...` immediately after borrowing a pooled connection. `SET LOCAL` is transaction-scoped; if this statement runs while the connection is in autocommit mode before Spring starts the application transaction, the setting is cleared at the end of that statement. RLS can then see no tenant context. This is a security-critical design flaw, not a formatting issue.
+This is a source patch pack, **not a verified release**. Do not deploy it until all gates below pass in the canonical Git repository.
 
-**Required correction:** move tenant initialization into a guaranteed active transaction before tenant-scoped SQL, or implement a rigorously tested connection wrapper that sets a session value and always resets it before the pooled connection is returned. Add tests proving (1) tenant A cannot read/write tenant B, (2) missing tenant fails closed, (3) connection reuse cannot leak a previous tenant, and (4) async jobs establish an explicit tenant context. Do not deploy until this is fixed and tested against PostgreSQL with the real application DB role.
+### P0 — Tenant isolation and connection-pool safety
 
-### P0 — Exported configuration is structurally contaminated
-The supplied `application.yml` section contains a literal opening fence (` ```yaml `), YAML indentation that does not represent the intended Spring Boot hierarchy, a closing fence, then `CONTINUE FROM EXACT FILE` and unrelated SQL/Java content. As supplied, this cannot be treated as a valid, authoritative `application.yml`. Recover it from the trusted source repository or reconstruct it from configuration requirements and validate it with Spring Boot.
+Run PostgreSQL integration tests with the actual least-privilege application role (never superuser/table-owner/BYPASSRLS) and the real HikariCP pool. Prove:
 
-### P1 — Provider health probe performs HTTP while transactional
-`ProviderHealthProbe.probe()` is annotated `@Transactional` but calls the external provider before saving the result. This contradicts the project's own external-work contract and can hold a database transaction/connection open during a slow network call. The configured timeout is also applied to connect timeout while the request timeout is hard-coded to three seconds. Non-5xx responses (including most 4xx responses) are incorrectly counted as healthy.
+- Request A can read and write only tenant A rows; request B can read and write only tenant B rows.
+- Missing tenant context returns no tenant rows and rejects tenant-scoped writes.
+- A connection borrowed for tenant A is reset before the next borrower; tenant B never sees A's context.
+- The context survives transaction begin/commit/rollback exactly as expected.
+- Background jobs establish explicit tenant context or use a separately designed privileged/system pathway with audited policy.
+- The role cannot bypass RLS; evaluate `FORCE ROW LEVEL SECURITY` where appropriate.
 
-**Patch included:** remove the encompassing transaction, apply a single configurable timeout to connect and request, disable redirects, validate absolute HTTP(S) URIs, and classify only 2xx responses as healthy. Network egress controls and allowlisting still need deployment-level review.
+The wrappers are defense-in-depth, not a substitute for actual database integration tests. Connection abort/reset behavior must be verified with the deployed driver and pool version. The unauthenticated login/bootstrap paths also need a separately designed, narrowly scoped tenant-resolution path if their database queries touch RLS-protected tables; do not simply trust a raw client tenant header.
 
-### P1 — Webhook metrics undercount backlog
-`WebhookDeadLetterMonitor` loads all deliveries, then applies `.limit(1000)`. This causes incorrect metrics whenever there are more than 1,000 records and creates unnecessary database/application memory work.
+### P0 — Evaluation runner wiring remains unresolved
 
-**Patch included:** add a repository-level `countByStatus` and count `PENDING`, `IN_FLIGHT`, and `DEAD_LETTER` in the database. On monitoring query failure, retain last known gauges instead of setting them to zero, which would mask an outage.
+The export declares `EvaluationRunner.ModelInvoker` as an interface but contains no concrete implementation or bean for it. Unless the authoritative repository defines that bean outside this export, Spring cannot construct `EvaluationRunner` and application startup will fail. This pack fixes its transaction/tenant boundaries but does not invent a provider adapter that could bypass model allowlists, safety policy, provider credentials, or prompt-version semantics. Restore the real implementation from the canonical repository or implement and test it against the approved provider/security design before release.
 
-### P1 — JWT verifier needs stricter claim/header validation
-`JwtTokenService.verify()` verifies a signature calculated with HS256 but does not decode and explicitly validate the JWT header (`alg`/`typ`), and assumes `exp`/`nbf` exist and are numeric. Malformed claims can cause unchecked exceptions. Required claims (`sub`, `tenant_id`, `session_id`, `jti`) are not all checked for non-empty values. Treat this as a hardening requirement before production; add tests for malformed header/payload, missing claims, wrong algorithm, expired/not-yet-valid tokens, and invalid signature. Do not trust token-carried authorities without confirming the issuance and revocation/session model.
+### P0 — Model-routing strategy is not implemented faithfully
 
-### P1 — Metrics endpoint is public
-`/actuator/prometheus` is configured with `permitAll()`. Metrics can expose operational topology and workload details. Require an explicit deployment decision: internal-only network exposure or authentication/authorization. Public exposure should not be the default.
+The `ModelRoutingService` shown in the source export contains placeholders that produce misleading decisions:
 
-### P1 — Tenant and authorization claims require end-to-end verification
-The code places `tenant_id` and `authorities` in a signed JWT and copies them into the principal. This is only safe if token issuance is restricted, permissions are refreshed/revoked according to policy, and every sensitive endpoint has correct method-level authorization. Test the complete security filter order and negative authorization cases; source snippets alone do not prove this.
+- `LATENCY` sorts every candidate with the constant key `0`, so observed latency does not affect selection.
+- `QUALITY` ranks by context-window size, which is not a measured quality score.
+- `WEIGHTED` subtracts context-window tokens from estimated cost in micros, mixing incomparable units.
+- `RouteRequest.region` is not used, and the visible gateway path does not honor `providerHint` / `modelHint`.
 
-### P2 — Additional correctness/operational checks
-- Confirm every migration exists, is uniquely versioned, and Flyway can migrate a fresh database to the current version.
-- Review seed migration conflict handling: `ON CONFLICT DO NOTHING` without a precise conflict target can conceal unrelated uniqueness conflicts.
-- Review all recovery SQL in `RUNBOOK.md` for tenant scoping, audit logging, operator authorization, and safe transactional execution before using it in production.
-- Ensure the metrics, readiness, health, and error responses never leak tenant data, secrets, or internal exception details.
-- Pin dependency/container image versions and run dependency, container, and infrastructure scans.
+Do not advertise these strategies as effective. A correct implementation needs tenant-authorized candidate filtering, provider/model allowlists, region/capability constraints, recent latency/error/quality metrics, normalized objective weights, budget ceilings, deterministic tie-breaking, and fallback/circuit-breaker rules. If a required signal is absent or stale, routing should return an explicit policy result or use a documented safe default—not fabricate a ranking. Add tests for every strategy before rollout.
 
-## Included source replacements
+### P0 — Evaluation runner wiring remains unresolved
 
-1. `ProviderHealthProbe.java` — avoids holding a transaction over HTTP and applies consistent timeouts and safer health classification.
-2. `WebhookDeliveryRepository.java` — adds database-side status counting.
-3. `WebhookDeadLetterMonitor.java` — removes the 1,000-row cap and retains last known values on monitor failure.
+The input is a concatenated text export (~1.7 MB, about 412 file sections), not a Git repository or source archive. The export includes duplicate sections and `application.yml` contamination (`CONTINUE FROM EXACT FILE` plus unrelated code). Recover canonical `pom.xml`, all Java sources, configuration, Flyway migrations, and tests from the authoritative repository before applying this patch. Do not overwrite a source checkout with the text export.
 
-These replacements are targeted patches, **not a complete corrected LUMI release**. The tenant RLS connection design and JWT validation are intentionally marked as blocking review items rather than silently changed without the full repository, complete configuration, and integration tests.
+### P1 — Security and authorization
 
-## Required acceptance gate
+- Test JWT expiration, future `nbf`/`iat`, malformed header/payload, wrong alg/type, wrong issuer/audience, missing tenant/session/jti, malformed authorities and signature tampering.
+- Confirm revocation/session checks are performed where policy requires them. A valid signature alone does not revoke a stolen token.
+- Review every mutation endpoint's `@PreAuthorize` and every use of token-carried authorities.
+- Verify actuator endpoint exposure, `health` detail policy, exception responses, CORS/CSRF assumptions, key rotation, and secret delivery.
+- Consider migration to a well-maintained JWT library if already approved for this codebase; if retained, maintain an explicit test suite and security review for the custom implementation.
 
-Do not call the project production-ready until all of these pass on the canonical repository:
-1. `mvn -B -ntp clean verify` using the pinned JDK/Maven versions.
-2. Flyway migration from an empty PostgreSQL database and upgrade from the supported previous version.
-3. Cross-tenant RLS tests using the actual least-privilege application role and pooled connections.
-4. JWT negative tests and endpoint authorization tests.
-5. Kafka/Redis/PostgreSQL integration tests, including retry, idempotency, DLQ, restart recovery, and concurrent writes.
-6. Dependency and container scans with no unresolved critical/high findings, or documented risk acceptance.
-7. Backup restore and rollback rehearsal; health/metrics endpoints reviewed for exposure.
+### P1 — Functional and resilience validation
 
-## Status
+- Resolve the `EvaluationRunner.ModelInvoker` bean and then run `mvn -B -ntp clean verify` with the pinned JDK/Maven versions.
+- Flyway migration from empty PostgreSQL and from each supported upgrade baseline.
+- PostgreSQL, Kafka, Redis and pooled-connection integration tests; concurrent writes; retries; idempotency; outbox/inbox; dead-letter recovery; worker restarts.
+- Confirm `ProviderHealth.record` semantics and whether the monitored provider endpoint supports `HEAD`; adjust only with provider contracts, not assumptions. The included probe records a single-probe error indicator (0 for 2xx, 1 otherwise), not a multi-sample rolling error rate.
+- Test that global provider health jobs work under the actual RLS/security design and that egress rules block metadata/internal-network SSRF targets.
+- Dependency, container-image, and infrastructure scans; resolve or formally accept critical/high findings.
+- Backup restore, migration rollback/recovery, load testing, SLO/error-budget alerts, and disaster-recovery rehearsal.
 
-**Current evidence-based status: NOT VERIFIED FOR PRODUCTION.** This does not mean every module is broken; it means the supplied text export and available environment do not provide the evidence required to certify the full system.
+## Environment and verification limits
+
+Java 21 is present. Maven and Docker are not installed in the execution environment, so compilation, `mvn clean verify`, Testcontainers, and Compose-based integration tests could not be run. The source export is not canonical. The included unit tests are added but **have not been executed**.
+
+## Overall status
+
+**OMEGA ∞ — source hardening applied; production readiness NOT VERIFIED.** The next valid milestone is a clean build plus PostgreSQL RLS/pool integration tests on the canonical repository, not a claim that the software is already best-in-class or production-certified.
+
+## Suggested measurable quality bar for the wider platform
+
+- **Security:** threat model; least privilege; tested tenant isolation; dependency/container scanning; signed releases; secret rotation; audit trail.
+- **Correctness:** unit and integration coverage of business invariants; migration reproducibility; property-based tests for money/ledger/idempotency.
+- **Reliability:** deadlines, bounded retries with jitter, idempotency, DLQs, recovery tests, SLOs and alert runbooks.
+- **Performance:** workload-specific baselines, query/index plans, bounded queues, load and soak tests; performance targets derived from expected traffic.
+- **AI quality/safety:** provider/model allowlists, PII/secret redaction, prompt-injection/tool policy tests, evaluation sets, regression tests, cost and latency budgets.
+- **Maintainability:** architecture boundaries enforced in CI, formatting/static analysis, clear ownership, SBOM and reproducible builds.
+- **Operations:** health/readiness contracts, dashboards, trace correlation, backup restoration, rollback drills, staged rollout and feature flags.
+
+“Best in every field” cannot be established from source appearance alone; it requires measurable targets and repeatable test evidence for each deployment profile.
