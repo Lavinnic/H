@@ -1,0 +1,117 @@
+{
+  "source_dump_sha256": "87d6472b7700351b93f0af5b53f52163078c693395f73bac3e941bfd12306ae4",
+  "source_dump_lines": 73551,
+  "path_markers": 1067,
+  "unique_path_markers": 1000,
+  "active_main_java_files": 318,
+  "active_test_java_files": 60,
+  "active_resource_files_excluding_migrations": 5,
+  "migration_candidate_files": 70,
+  "flyway_version_collisions": {
+    "073": [
+      "database/migration_candidates/V073__durable_workflow_engine.sql",
+      "database/migration_candidates/V073__distributed_job_hardening.sql"
+    ],
+    "074": [
+      "database/migration_candidates/V074__ai_safety_policy_engine.sql",
+      "database/migration_candidates/V074__ai_model_routing_audit.sql"
+    ],
+    "081": [
+      "database/migration_candidates/V081__commerce_core.sql",
+      "database/migration_candidates/V081__api_key_security.sql"
+    ],
+    "079": [
+      "database/migration_candidates/V079__api_developer_platform.sql",
+      "database/migration_candidates/V079__distributed_observability_audit.sql"
+    ],
+    "080": [
+      "database/migration_candidates/V080__crypto_key_registry.sql",
+      "database/migration_candidates/V080__financial_infrastructure_2.sql"
+    ],
+    "076": [
+      "database/migration_candidates/V076__session_family_rotation.sql",
+      "database/migration_candidates/V076__ai_evaluation_observability.sql"
+    ],
+    "085": [
+      "database/migration_candidates/V085__baseline_region_seed.sql",
+      "database/migration_candidates/V085__backup_registry.sql"
+    ],
+    "082": [
+      "database/migration_candidates/V082__global_distributed_architecture.sql",
+      "database/migration_candidates/V082__outbox_delivery_leases.sql"
+    ],
+    "084": [
+      "database/migration_candidates/V084__privacy_deletion.sql",
+      "database/migration_candidates/V084__default_roles_and_permissions.sql"
+    ],
+    "075": [
+      "database/migration_candidates/V075__ai_model_prompt_management.sql",
+      "database/migration_candidates/V075__session_security.sql"
+    ],
+    "083": [
+      "database/migration_candidates/V083__production_certification.sql",
+      "database/migration_candidates/V083__inbox_deduplication.sql"
+    ],
+    "078": [
+      "database/migration_candidates/V078__iam_2.sql",
+      "database/migration_candidates/V078__idempotency_hardening.sql"
+    ],
+    "077": [
+      "database/migration_candidates/V077__enterprise_rag_v2.sql",
+      "database/migration_candidates/V077__session_security_events.sql"
+    ]
+  },
+  "missing_migration_versions_001_to_085": [
+    "001",
+    "002",
+    "003",
+    "004",
+    "005",
+    "006",
+    "007",
+    "008",
+    "009",
+    "010",
+    "011",
+    "012",
+    "013",
+    "014",
+    "015",
+    "016",
+    "017",
+    "018",
+    "019",
+    "031",
+    "032",
+    "033",
+    "052",
+    "053",
+    "054",
+    "055",
+    "056",
+    "069",
+    "070"
+  ],
+  "selected_root_pom_line": 44901,
+  "yulda_pdf_included": true,
+  "unresolved_internal_imports": 0,
+  "java_package_path_mismatches": 378,
+  "active_yaml_profiles_validated": [
+    "src/main/resources/application.yml",
+    "src/main/resources/application-dev.yml",
+    "src/main/resources/application-test.yml",
+    "src/main/resources/application-prod.yml"
+  ],
+  "migration_file_count": 70,
+  "flyway_version_collision_count": 13,
+  "total_active_java_files_including_tests": 378,
+  "java_parse_errors": 0,
+  "pom_xml_validated": true,
+  "jwt_login_refresh_access_token_flow_complete": false,
+  "mfa_challenge_flow_complete": false,
+  "api_key_authentication_filter_in_active_chain": false,
+  "flyway_enabled": false,
+  "recovered_concatenated_file_markers": 10,
+  "tenant_rate_limit_filter_moved_into_security_chain": true,
+  "public_auth_endpoints_ip_rate_limited": true
+}
