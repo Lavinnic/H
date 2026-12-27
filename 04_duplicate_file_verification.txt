@@ -1,0 +1,6 @@
+Duplicate verification for the three saved copies of the archive named «کدهای نهایی لومی ۱ تا ۴۰»
+Canonical SHA-256: 87d6472b7700351b93f0af5b53f52163078c693395f73bac3e941bfd12306ae4
+Canonical bytes: 1711140; lines: 73551
+The two later copies have identical byte size and were checked against the canonical source; both SHA-256 values match exactly.
+کدهای نهای لومی یک الی چهل(1).txt	1711140	87d6472b7700351b93f0af5b53f52163078c693395f73bac3e941bfd12306ae4	IDENTICAL=True
+کدهای نهای لومی یک الی چهل(2).txt	1711140	87d6472b7700351b93f0af5b53f52163078c693395f73bac3e941bfd12306ae4	IDENTICAL=True

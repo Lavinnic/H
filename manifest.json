@@ -1,0 +1,45 @@
+{
+  "retrieved_on": "2026-12-03",
+  "unique_source_count": 4,
+  "sources": [
+    {
+      "original_name": "lumi totall.txt",
+      "archive_path": "sources/01_LUMI_MVP_initial_2026-07-11.txt",
+      "description": "MVP اولیه",
+      "bytes": 95415,
+      "lines": 3267,
+      "sha256": "153135b7a6bdda230893890c7170421a4344c1f9435c3fb6f028e39eb312769b"
+    },
+    {
+      "original_name": "lumi totall(1).txt",
+      "archive_path": "sources/02_LUMI_MVP_enterprise_review_phases_1-8.txt",
+      "description": "MVP بازبینی‌شده و ارتقاهای فاز ۱ تا ۸",
+      "bytes": 302937,
+      "lines": 9498,
+      "sha256": "7a76836f7a01b5932a173299652b52dc81a606cb22db184f7e1baf98ed138c59"
+    },
+    {
+      "original_name": ".LUMI_BACKUP.txt",
+      "archive_path": "sources/03_LUMI_legacy_backup_frontend_backend_ops.txt",
+      "description": "بکاپ قدیمی شامل بک‌اند، فرانت‌اند، تست، مانیتورینگ و استقرار",
+      "bytes": 430788,
+      "lines": 15119,
+      "sha256": "63eb509be2cadce29a8bfcc1c2369ebe5ae870fb79b2285fa96c0c3c63105480"
+    },
+    {
+      "original_name": "کدهای نهای لومی یک الی چهل.txt",
+      "archive_path": "sources/04_LUMI_platform_main_archive_stages_1-40.txt",
+      "description": "آرشیو بزرگ پلتفرم؛ شامل کدها و تنظیمات مراحل متعدد",
+      "bytes": 1711140,
+      "lines": 73551,
+      "sha256": "87d6472b7700351b93f0af5b53f52163078c693395f73bac3e941bfd12306ae4"
+    }
+  ],
+  "main_archive_file_markers": 412,
+  "legacy_backup_named_file_markers": 124,
+  "duplicate_copies": [
+    "کدهای نهای لومی یک الی چهل(1).txt",
+    "کدهای نهای لومی یک الی چهل(2).txt"
+  ],
+  "duplicate_sha256_matches": true
+}
